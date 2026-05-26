@@ -61,6 +61,7 @@ class PERFETTO_EXPORT_COMPONENT ProtoDecoder {
   Field ReadField();
 
   // Finds the first field with the given id. Doesn't affect the read cursor.
+  // non const
   Field FindField(uint32_t field_id);
 
   // Resets the read cursor to the start of the buffer.
@@ -496,6 +497,8 @@ class PERFETTO_EXPORT_COMPONENT TypedProtoDecoderBase : public ProtoDecoder {
 // able to decode field IDs up to N (or N - num_fields repeated fields) without
 // falling back on the heap.
 #define PROTOZERO_DECODER_INITIAL_STACK_CAPACITY 100
+
+// getextesnionsslowly findfield
 
 // Template class instantiated by the auto-generated decoder classes declared in
 // xxx.pbzero.h files.

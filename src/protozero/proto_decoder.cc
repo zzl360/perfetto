@@ -192,6 +192,7 @@ void TypedProtoDecoderBase::ParseAllFields() {
     PERFETTO_DCHECK(res.parse_res == ParseFieldResult::kOk);
     PERFETTO_DCHECK(res.field.valid());
     auto field_id = res.field.id();
+    // load bearing
     if (PERFETTO_UNLIKELY(field_id >= num_fields_))
       continue;
 

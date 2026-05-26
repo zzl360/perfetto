@@ -253,11 +253,20 @@ bool DescriptorPool::DescriptorsStructurallyEqual(
 
 base::Status DescriptorPool::AddExtensionField(
     const std::string& package_name,
+    const std::string& parent_full_name,
     protozero::ConstBytes field_desc_proto,
     std::vector<ExtensionTypeCheck>* extension_type_checks) {
   using FieldDescriptorProto = protos::pbzero::FieldDescriptorProto;
   FieldDescriptorProto::Decoder f_decoder(field_desc_proto);
   auto field = CreateFieldFromDecoder(f_decoder, true);
+
+  // Both forms have leading dot; strip for the qualified name.
+  const std::string& scope =
+      parent_full_name.empty() ? package_name : parent_full_name;
+  PERFETTO_DCHECK(!scope.empty() && scope[0] == '.');
+  std::string scope_no_dot = scope.substr(1);
+  field.set_extension_full_name(
+      scope_no_dot.empty() ? field.name() : scope_no_dot + "." + field.name());
 
   std::string extendee_name = f_decoder.extendee().ToStdString();
   if (extendee_name.empty()) {
@@ -332,7 +341,8 @@ base::Status DescriptorPool::AddNestedProtoDescriptors(
                                               merge_existing_messages));
   }
   for (auto ext_it = decoder.extension(); ext_it; ++ext_it) {
-    extensions->emplace_back(package_name, *ext_it);
+    extensions->push_back(
+        {package_name, proto_descriptor.full_name(), *ext_it});
   }
   return base::OkStatus();
 }
@@ -410,14 +420,15 @@ base::Status DescriptorPool::AddFromFileDescriptorSet(
           file_name, package, std::nullopt, *enum_it, merge_existing_messages));
     }
     for (auto ext_it = file.extension(); ext_it; ++ext_it) {
-      extensions.emplace_back(package, *ext_it);
+      extensions.push_back({package, /*parent_full_name=*/"", *ext_it});
     }
   }
 
   // Second pass: Add extension fields to the real protos.
   for (const auto& extension : extensions) {
-    RETURN_IF_ERROR(AddExtensionField(extension.first, extension.second,
-                                      &extension_type_checks));
+    RETURN_IF_ERROR(
+        AddExtensionField(extension.package_name, extension.parent_full_name,
+                          extension.field_desc_proto, &extension_type_checks));
   }
 
   // Third pass: resolve the types of all the fields.
