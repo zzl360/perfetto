@@ -27,6 +27,7 @@ import "protos/perfetto/trace/android/android_game_intervention_list.proto";
 import "protos/perfetto/trace/android/android_log.proto";
 import "protos/perfetto/trace/android/android_system_property.proto";
 import "protos/perfetto/trace/android/app_wakelock_data.proto";
+import "protos/perfetto/trace/android/video_frame.proto";
 import "protos/perfetto/trace/android/bluetooth_trace.proto";
 import "protos/perfetto/trace/android/camera_event.proto";
 import "protos/perfetto/trace/android/cpu_per_uid_data.proto";
@@ -121,7 +122,7 @@ package perfetto.protos;
 // See the [Buffers and Dataflow](/docs/concepts/buffers.md) doc for details.
 //
 // Next reserved id: 14 (up to 15).
-// Next id: 133.
+// Next id: 134.
 message TracePacket {
   // Encapsulates the state and configuration of the ProtoVM instances running
   // when the trace was snapshotted. This allows TP to re-instantiate the VMs
@@ -315,6 +316,12 @@ message TracePacket {
     AndroidUserList user_list = 123;
 
     SystemdJournaldEvent journald_event = 132;
+
+    // One captured video frame from a device display (top-level so it is not
+    // coupled to TrackEvent's interning machinery). track_uuid in the message
+    // pairs with a TrackDescriptor that names the source display. See
+    // protos/perfetto/trace/android/video_frame.proto.
+    VideoFrame video_frame = 133;
 
     // This field is only used for testing.
     // In previous versions of this proto this field had the id 268435455

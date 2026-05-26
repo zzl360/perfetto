@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -25,10 +29,13 @@
 
 #include "perfetto/base/logging.h"
 #include "perfetto/base/status.h"
+#include "perfetto/ext/base/file_utils.h"
 #include "perfetto/ext/base/http/http_server.h"
 #include "perfetto/ext/base/lock_free_task_runner.h"
+#include "perfetto/ext/base/scoped_file.h"
 #include "perfetto/ext/base/string_utils.h"
 #include "perfetto/ext/base/string_view.h"
+#include "perfetto/ext/base/utils.h"
 #include "perfetto/protozero/scattered_heap_buffer.h"
 #include "perfetto/trace_processor/trace_processor.h"
 #include "src/trace_processor/rpc/httpd.h"
@@ -52,7 +59,7 @@ const char* kDefaultAllowedCORSOrigins[] = {
 
 class Httpd : public base::HttpRequestHandler {
  public:
-  explicit Httpd(Rpc& rpc);
+  Httpd(Rpc& rpc, std::string trace_file_path);
   ~Httpd() override;
   void Run(const std::string& listen_ip,
            int port,
@@ -64,8 +71,15 @@ class Httpd : public base::HttpRequestHandler {
   void OnWebsocketMessage(const base::WebsocketMessage&) override;
 
   static void ServeHelpPage(const base::HttpRequest&);
+  // Handles GET /trace_bytes?offset=N&length=M: reads `length` bytes at
+  // `offset` from `trace_file_path_` and replies octet-stream. Lets UI plugins
+  // read opaque payloads (e.g. video access units) directly from the trace
+  // file without TP buffering them. 404 if no trace file is open; 416 if the
+  // requested range is out of bounds.
+  void ServeTraceBytes(const base::HttpRequest&);
 
   Rpc& global_trace_processor_rpc_;
+  std::string trace_file_path_;
   base::MaybeLockFreeTaskRunner task_runner_;
   base::HttpServer http_srv_;
 };
@@ -95,8 +109,10 @@ void SendRpcChunk(base::HttpServerConnection* conn,
   }
 }
 
-Httpd::Httpd(Rpc& rpc)
-    : global_trace_processor_rpc_(rpc), http_srv_(&task_runner_, this) {}
+Httpd::Httpd(Rpc& rpc, std::string trace_file_path)
+    : global_trace_processor_rpc_(rpc),
+      trace_file_path_(std::move(trace_file_path)),
+      http_srv_(&task_runner_, this) {}
 Httpd::~Httpd() = default;
 
 void Httpd::Run(const std::string& listen_ip,
@@ -149,6 +165,17 @@ void Httpd::OnHttpRequest(const base::HttpRequest& req) {
   if (req.uri == "/status") {
     auto status = global_trace_processor_rpc_.GetStatus();
     return conn.SendResponse("200 OK", default_headers, Vec2Sv(status));
+  }
+
+  // Match "/trace_bytes" with optional ?offset=N&length=M.
+  {
+    static constexpr char kPath[] = "/trace_bytes";
+    constexpr size_t kPathLen = sizeof(kPath) - 1;
+    if (req.uri.size() >= kPathLen &&
+        req.uri.substr(0, kPathLen) == base::StringView(kPath, kPathLen) &&
+        (req.uri.size() == kPathLen || req.uri.at(kPathLen) == '?')) {
+      return ServeTraceBytes(req);
+    }
   }
 
   if (req.uri == "/websocket" && req.is_websocket_handshake) {
@@ -268,13 +295,102 @@ void Httpd::OnWebsocketMessage(const base::WebsocketMessage& msg) {
   global_trace_processor_rpc_.SetRpcResponseFunction(nullptr);
 }
 
+void Httpd::ServeTraceBytes(const base::HttpRequest& req) {
+  base::HttpServerConnection& conn = *req.conn;
+  std::initializer_list<const char*> bytes_headers = {
+      "Cache-Control: no-cache",
+      "Content-Type: application/octet-stream",
+  };
+
+  if (trace_file_path_.empty()) {
+    return conn.SendResponseAndClose("404 Not Found", bytes_headers,
+                                     "No trace file is open on this server");
+  }
+
+  // Parse ?offset=N&length=M from the URI.
+  uint64_t offset = 0;
+  uint64_t length = 0;
+  bool offset_set = false;
+  bool length_set = false;
+  std::string uri_str = req.uri.ToStdString();
+  auto q = uri_str.find('?');
+  if (q != std::string::npos) {
+    for (const std::string& kv :
+         base::SplitString(uri_str.substr(q + 1), "&")) {
+      auto eq = kv.find('=');
+      if (eq == std::string::npos)
+        continue;
+      std::string key = kv.substr(0, eq);
+      std::string val = kv.substr(eq + 1);
+      if (key == "offset") {
+        if (auto p = base::StringToUInt64(val)) {
+          offset = *p;
+          offset_set = true;
+        }
+      } else if (key == "length") {
+        if (auto p = base::StringToUInt64(val)) {
+          length = *p;
+          length_set = true;
+        }
+      }
+    }
+  }
+  if (!offset_set || !length_set) {
+    return conn.SendResponseAndClose(
+        "400 Bad Request", bytes_headers,
+        "expected /trace_bytes?offset=<u64>&length=<u64>");
+  }
+
+  base::ScopedFile fd = base::OpenFile(trace_file_path_, O_RDONLY);
+  if (!fd) {
+    return conn.SendResponseAndClose("500 Internal Server Error", bytes_headers,
+                                     "open() failed");
+  }
+  struct stat st{};
+  if (fstat(*fd, &st) != 0) {
+    return conn.SendResponseAndClose("500 Internal Server Error", bytes_headers,
+                                     "fstat() failed");
+  }
+  uint64_t file_size = static_cast<uint64_t>(st.st_size);
+  if (offset > file_size || length > file_size - offset) {
+    return conn.SendResponseAndClose("416 Range Not Satisfiable", bytes_headers,
+                                     "requested range exceeds trace file size");
+  }
+
+  // Cap per-request size: protects the server from a malicious or buggy
+  // client. UI plugins request one access unit at a time (typically < 100 KB)
+  // so the cap is comfortable.
+  constexpr uint64_t kMaxBytesPerRequest = 16 * 1024 * 1024;
+  if (length > kMaxBytesPerRequest) {
+    return conn.SendResponseAndClose(
+        "416 Range Not Satisfiable", bytes_headers,
+        "requested length exceeds per-request cap (16 MiB)");
+  }
+
+  std::string buf;
+  buf.resize(static_cast<size_t>(length));
+  size_t got = 0;
+  while (got < length) {
+    ssize_t n = PERFETTO_EINTR(pread(*fd, buf.data() + got, length - got,
+                                     static_cast<off_t>(offset + got)));
+    if (n <= 0) {
+      return conn.SendResponseAndClose("500 Internal Server Error",
+                                       bytes_headers, "pread() failed");
+    }
+    got += static_cast<size_t>(n);
+  }
+  conn.SendResponse("200 OK", bytes_headers,
+                    base::StringView(buf.data(), buf.size()));
+}
+
 }  // namespace
 
 void RunHttpRPCServer(Rpc& rpc,
+                      const std::string& trace_file_path,
                       const std::string& listen_ip,
                       const std::string& port_number,
                       const std::vector<std::string>& additional_cors_origins) {
-  Httpd srv(rpc);
+  Httpd srv(rpc, trace_file_path);
   std::optional<int> port_opt = base::StringToInt32(port_number);
   std::string ip = listen_ip.empty() ? "localhost" : listen_ip;
   int port = port_opt.has_value() ? *port_opt : kBindPort;

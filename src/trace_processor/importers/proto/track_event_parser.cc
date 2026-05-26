@@ -56,6 +56,8 @@
 #include "protos/perfetto/trace/track_event/track_event.pbzero.h"
 #include "protos/third_party/chromium/chrome_enums.pbzero.h"
 
+#include "src/trace_processor/tables/android_tables_py.h"
+
 namespace perfetto::trace_processor {
 
 namespace {
@@ -461,6 +463,7 @@ void TrackEventParser::ParseTrackEvent(int64_t ts,
   if (!status.ok()) {
     context_->stats_tracker->IncrementStats(stats::track_event_parser_errors);
     PERFETTO_DLOG("ParseTrackEvent error: %s", status.c_message());
+    return;
   }
 }
 

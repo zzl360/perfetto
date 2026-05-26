@@ -516,6 +516,17 @@ class TraceStorage {
     return mutable_table<tables::AndroidUserListTable>();
   }
 
+  const tables::AndroidVideoFramesTable& video_frames_table() const {
+    return table<tables::AndroidVideoFramesTable>();
+  }
+  tables::AndroidVideoFramesTable* mutable_video_frames_table() {
+    return mutable_table<tables::AndroidVideoFramesTable>();
+  }
+  // Video frame payload bytes are NOT held in TP. The table stores
+  // (file_offset, byte_length) extents and the UI reads bytes directly from
+  // its handle to the original trace file via Blob.slice() -- TP is a thin
+  // trampoline. See dev.perfetto.VideoFrames plugin.
+
   const tables::AndroidGameInterventionListTable&
   android_game_intervention_list_table() const {
     return table<tables::AndroidGameInterventionListTable>();

@@ -58,6 +58,12 @@ class TrackEventModule : public ProtoImporterModule {
 
   void OnEventsFullyExtracted() override;
 
+  // Shared with sibling modules (e.g. VideoFrameModule) that need to intern a
+  // descriptor track by uuid into a track_id without owning their own tracker.
+  TrackEventTracker* track_event_tracker() {
+    return track_event_tracker_.get();
+  }
+
  private:
   std::unique_ptr<TrackEventTracker> track_event_tracker_;
   TrackEventTokenizer tokenizer_;

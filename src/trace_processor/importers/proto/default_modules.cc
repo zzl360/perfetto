@@ -23,6 +23,7 @@
 #include "src/trace_processor/importers/proto/metadata_minimal_module.h"
 #include "src/trace_processor/importers/proto/proto_importer_module.h"
 #include "src/trace_processor/importers/proto/track_event_module.h"
+#include "src/trace_processor/importers/proto/video_frame_module.h"
 
 namespace perfetto::trace_processor {
 
@@ -42,6 +43,12 @@ void RegisterDefaultModules(ProtoImporterModuleContext* module_context,
       new TrackEventModule(module_context, context));
   module_context->track_module =
       static_cast<TrackEventModule*>(module_context->modules.back().get());
+
+  // Shares the TrackEventTracker for descriptor-track interning by uuid;
+  // must be registered after TrackEventModule.
+  module_context->modules.emplace_back(new VideoFrameModule(
+      module_context, context,
+      module_context->track_module->track_event_tracker()));
 
   module_context->modules.emplace_back(
       new MemoryTrackerSnapshotModule(module_context, context));

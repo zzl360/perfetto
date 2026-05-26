@@ -147,7 +147,8 @@ base::Status ServerSubcommand::Run(const SubcommandContext& ctx) {
       });
     }
 #endif
-    RunHttpRPCServer(rpc, listen_ip_, port_number_, additional_cors_origins);
+    RunHttpRPCServer(rpc, trace_file, listen_ip_, port_number_,
+                     additional_cors_origins);
     PERFETTO_FATAL("Should never return");
 #else
     return base::ErrStatus("HTTP RPC module not supported in this build");

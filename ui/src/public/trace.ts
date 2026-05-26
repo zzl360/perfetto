@@ -76,6 +76,19 @@ export interface Trace extends App {
   // the trace. It will throw if traceInfo.downloadable === false.
   getTraceFile(): Promise<Blob>;
 
+  // Returns `length` bytes starting at `offset` in the underlying trace file.
+  // Reads directly from the source on demand -- never holds the full trace in
+  // memory -- and dispatches per source:
+  //   * FILE          : Blob.slice() on the user-opened File.
+  //   * ARRAY_BUFFER  : Uint8Array view over the buffer.
+  //   * URL           : HTTP Range request against the trace URL.
+  //   * HTTP_RPC      : GET /trace_bytes?offset=N&length=M against the
+  //                     trace_processor_shell --httpd server.
+  // Throws for STREAM (no stable byte position). Use this when a plugin
+  // resolves opaque payload extents from a trace_processor table (e.g.
+  // android_video_frames.{file_offset, byte_length}) into raw bytes.
+  readTraceBytes(offset: number, length: number): Promise<Uint8Array>;
+
   // List of errors that were encountered while loading the trace by the TS
   // code. These are on top of traceInfo.importErrors, which is a summary of
   // what TraceProcessor reports on the stats table at import time.

@@ -1,0 +1,66 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+syntax = "proto2";
+
+package perfetto.protos;
+
+// A captured video frame from the device display.
+//
+// Top-level TracePacket message (TracePacket.video_frame = 133). Each display
+// is captured as a hardware video elementary stream: one codec_config-only
+// VideoFrame is emitted first per stream, then one VideoFrame per on-screen
+// change carrying a single coded access unit (au_data). The track this frame
+// belongs to is identified by track_uuid, naturally paired with a
+// TrackDescriptor on the same uuid that names the display.
+//
+// The encoded bytes are NOT held in trace_processor RAM: trace_processor
+// records only (file_offset, byte_length) extents into the original trace
+// file, exposed via the android_video_frames table; the UI reads bytes on
+// demand via Trace.readTraceBytes() and feeds them to WebCodecs.
+message VideoFrame {
+  // Track this frame belongs to. Pair with a TrackDescriptor on the same
+  // track_uuid to name the display.
+  optional uint64 track_uuid = 1;
+
+  // Sequential frame number within the capture session.
+  optional uint64 frame_number = 2;
+
+  // Codec used for au_data / codec_config.
+  enum Codec {
+    CODEC_UNSPECIFIED = 0;
+    // AVC; codec_config carries avcC (SPS/PPS).
+    CODEC_H264 = 1;
+    // HEVC; codec_config carries hvcC (VPS/SPS/PPS).
+    CODEC_HEVC = 2;
+  }
+  optional Codec codec = 3;
+
+  // Out-of-band decoder configuration (avcC / hvcC), emitted once per stream
+  // in its own VideoFrame before any au_data. Required to decode au_data.
+  optional bytes codec_config = 4;
+
+  // One coded access unit (a single encoded frame) for this instant.
+  optional bytes au_data = 5;
+
+  // True if au_data is a key frame (IDR) and can be decoded standalone.
+  optional bool is_key_frame = 6;
+
+  // Codec presentation timestamp (microseconds) of au_data, for ordering and
+  // seeking within the elementary stream. Distinct from the TracePacket
+  // timestamp, which is the boot-time instant used for timeline placement.
+  optional uint64 pts_us = 7;
+}

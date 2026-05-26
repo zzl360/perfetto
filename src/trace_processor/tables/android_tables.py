@@ -398,6 +398,48 @@ ANDROID_AFLAGS_TABLE = Table(
     ),
 )
 
+ANDROID_VIDEO_FRAMES_TABLE = Table(
+    python_module=__file__,
+    class_name='AndroidVideoFramesTable',
+    sql_name='__intrinsic_video_frames',
+    columns=[
+        C('ts',
+          CppInt64(),
+          cpp_access=CppAccess.READ,
+          cpp_access_duration=CppAccessDuration.POST_FINALIZATION),
+        C('frame_number', CppInt64()),
+        C('track_id', CppTableId(TRACK_TABLE)),
+        C('codec', CppOptional(CppInt32())),
+        C('is_key_frame', CppOptional(CppInt32())),
+        C('pts_us', CppOptional(CppInt64())),
+        C('is_config', CppOptional(CppInt32())),
+        C('file_offset', CppOptional(CppInt64())),
+        C('byte_length', CppOptional(CppInt64())),
+    ],
+    tabledoc=TableDoc(
+        doc='''
+          Video frames captured from the device display. The payload bytes
+          (an H.264/HEVC access unit or decoder config) are NOT held by
+          trace_processor: each row records a (file_offset, byte_length)
+          extent into the original trace file, and the UI reads the bytes on
+          demand via Blob.slice(). This keeps TP memory flat regardless of
+          how much video is captured. See the dev.perfetto.VideoFrames plugin.
+        ''',
+        group='Android',
+        columns={
+            'ts': 'Timestamp of the frame capture.',
+            'frame_number': 'Sequential frame number within the session.',
+            'track_id': 'Reference to the track table.',
+            'codec': 'VideoFrame.Codec (1=H264, 2=HEVC).',
+            'is_key_frame': 'For access units: 1 if a key frame (IDR).',
+            'pts_us': 'For access units: codec presentation timestamp (us).',
+            'is_config': '1 if this row carries codec_config '
+                         '(decoder setup), not a displayable frame.',
+            'file_offset': 'Byte offset of the payload (au_data or '
+                           'codec_config) in the original trace file.',
+            'byte_length': 'Byte length of the payload at file_offset.',
+        }))
+
 # Keep this list sorted.
 ALL_TABLES = [
     ANDROID_AFLAGS_TABLE,
@@ -409,4 +451,5 @@ ALL_TABLES = [
     ANDROID_LOG_TABLE,
     ANDROID_MOTION_EVENTS_TABLE,
     ANDROID_USER_LIST_TABLE,
+    ANDROID_VIDEO_FRAMES_TABLE,
 ]

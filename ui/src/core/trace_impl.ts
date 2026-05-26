@@ -19,6 +19,7 @@ import type {Command} from '../public/commands';
 import type {Trace} from '../public/trace';
 import type {ScrollToArgs} from '../public/scroll_helper';
 import type {Engine, EngineBase} from '../trace_processor/engine';
+import {HttpRpcEngine} from '../trace_processor/http_rpc_engine';
 import type {CommandManagerImpl} from './command_manager';
 import {NoteManagerImpl} from './note_manager';
 import type {OmniboxManagerImpl} from './omnibox_manager';
@@ -253,6 +254,43 @@ export class TraceImpl implements Trace, Disposable {
     // The caller was supposed to check that traceInfo.downloadable === true
     // before calling this. Throwing while downloadable is true is a bug.
     throw new Error(`Cannot getTraceFile(${src.type})`);
+  }
+
+  async readTraceBytes(offset: number, length: number): Promise<Uint8Array> {
+    if (length === 0) return new Uint8Array(0);
+    if (offset < 0 || length < 0) {
+      throw new Error(
+        `readTraceBytes: bad range (offset=${offset}, length=${length})`,
+      );
+    }
+    const src = this.traceInfo.source;
+    if (src.type === 'FILE') {
+      const buf = await src.file.slice(offset, offset + length).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+    if (src.type === 'ARRAY_BUFFER') {
+      return new Uint8Array(src.buffer.slice(offset, offset + length));
+    }
+    if (src.type === 'URL') {
+      const r = await fetch(src.url, {
+        headers: {Range: `bytes=${offset}-${offset + length - 1}`},
+      });
+      if (!r.ok && r.status !== 206) {
+        throw new Error(`readTraceBytes URL: HTTP ${r.status}`);
+      }
+      return new Uint8Array(await r.arrayBuffer());
+    }
+    if (src.type === 'HTTP_RPC') {
+      const url =
+        `http://${HttpRpcEngine.hostAndPort}/trace_bytes` +
+        `?offset=${offset}&length=${length}`;
+      const r = await fetch(url);
+      if (!r.ok) {
+        throw new Error(`readTraceBytes HTTP_RPC: HTTP ${r.status}`);
+      }
+      return new Uint8Array(await r.arrayBuffer());
+    }
+    throw new Error(`readTraceBytes: source type ${src.type} not supported`);
   }
 
   get trace() {

@@ -71,6 +71,15 @@ class PERFETTO_EXPORT_COMPONENT TraceBlob : public RefCounted {
   uint8_t* data() const { return data_; }
   size_t size() const { return size_; }
 
+  // Byte offset of data_[0] in the original trace input stream, when known.
+  // Set by TraceProcessorImpl::Parse() for top-level input chunks; defaults to
+  // 0 for blobs synthesized later in the pipeline (e.g. decompressed packets)
+  // for which a meaningful file offset doesn't exist. Used to expose extents
+  // (offset + length) of opaque payloads (e.g. video access units) into the
+  // original file without having to copy the payload bytes into TP RAM.
+  uint64_t file_offset() const { return file_offset_; }
+  void set_file_offset(uint64_t v) { file_offset_ = v; }
+
  private:
   enum class Ownership { kNullOrMmapped = 0, kHeapBuf };
 
@@ -79,6 +88,7 @@ class PERFETTO_EXPORT_COMPONENT TraceBlob : public RefCounted {
   Ownership ownership_ = Ownership::kNullOrMmapped;
   uint8_t* data_ = nullptr;
   size_t size_ = 0;
+  uint64_t file_offset_ = 0;
   std::unique_ptr<base::ScopedMmap> mapping_;
 };
 

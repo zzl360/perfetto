@@ -543,6 +543,11 @@ TraceProcessorImpl::~TraceProcessorImpl() = default;
 // =================================================================
 
 base::Status TraceProcessorImpl::Parse(TraceBlobView blob) {
+  // Stamp the cumulative position of this chunk in the input stream onto its
+  // underlying TraceBlob so downstream parsers can record (file_offset,
+  // length) extents into the original trace file for opaque payloads (e.g.
+  // video access units) without copying the payload bytes.
+  blob.blob()->set_file_offset(bytes_parsed_);
   bytes_parsed_ += blob.size();
   return TraceProcessorStorageImpl::Parse(std::move(blob));
 }

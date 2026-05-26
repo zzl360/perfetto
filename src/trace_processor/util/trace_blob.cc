@@ -106,18 +106,23 @@ TraceBlob::~TraceBlob() {
 
 TraceBlob::TraceBlob(TraceBlob&& other) noexcept
     : RefCounted(std::move(other)) {
-  static_assert(
-      sizeof(*this) == base::AlignUp<sizeof(void*)>(
-                           sizeof(data_) + sizeof(size_) + sizeof(ownership_) +
-                           sizeof(mapping_) + sizeof(RefCounted)),
-      "TraceBlob move constructor needs updating");
+  // Use alignof(uint64_t) (== 8 everywhere we build, incl. wasm32) rather than
+  // sizeof(void*): file_offset_ is a uint64_t that forces 8-byte struct
+  // alignment on 32-bit targets, so trailing padding rounds to 8, not 4.
+  static_assert(sizeof(*this) == base::AlignUp<alignof(uint64_t)>(
+                                     sizeof(data_) + sizeof(size_) +
+                                     sizeof(ownership_) + sizeof(file_offset_) +
+                                     sizeof(mapping_) + sizeof(RefCounted)),
+                "TraceBlob move constructor needs updating");
   data_ = other.data_;
   size_ = other.size_;
   ownership_ = other.ownership_;
+  file_offset_ = other.file_offset_;
   mapping_ = std::move(other.mapping_);
   other.data_ = nullptr;
   other.size_ = 0;
   other.ownership_ = Ownership::kNullOrMmapped;
+  other.file_offset_ = 0;
   other.mapping_ = nullptr;
 }
 

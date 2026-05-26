@@ -35,7 +35,12 @@ class TraceProcessor;
 // `port_number` is the port which http server will listen on.
 // `additional_cors_origins` is a list of origins to allow for CORS requests, in
 // addition to the default origins defined in httpd.cc.
+// `trace_file_path`, if non-empty, is the path of the trace file the server is
+// running on; the HTTP server exposes /trace_bytes?offset=N&length=M so UI
+// plugins can read raw bytes (e.g. opaque payloads referenced by extents in
+// trace_processor tables) directly from the file without TP holding them.
 void RunHttpRPCServer(Rpc& rpc,
+                      const std::string& trace_file_path,
                       const std::string& listen_ip,
                       const std::string& port_number,
                       const std::vector<std::string>& additional_cors_origins);
